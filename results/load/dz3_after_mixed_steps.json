@@ -1,0 +1,44 @@
+[
+ {
+  "rate": 2,
+  "start": 6.0,
+  "end": 36.9,
+  "passed": true,
+  "file": "results/load/dz3_after_mixed_2.json"
+ },
+ {
+  "rate": 4,
+  "start": 39.9,
+  "end": 70.9,
+  "passed": true,
+  "file": "results/load/dz3_after_mixed_4.json"
+ },
+ {
+  "rate": 8,
+  "start": 73.9,
+  "end": 104.4,
+  "passed": true,
+  "file": "results/load/dz3_after_mixed_8.json"
+ },
+ {
+  "rate": 16,
+  "start": 107.4,
+  "end": 138.0,
+  "passed": true,
+  "file": "results/load/dz3_after_mixed_16.json"
+ },
+ {
+  "rate": 32,
+  "start": 142.0,
+  "end": 173.2,
+  "passed": true,
+  "file": "results/load/dz3_after_mixed_32.json"
+ },
+ {
+  "rate": 64,
+  "start": 176.2,
+  "end": 207.2,
+  "passed": true,
+  "file": "results/load/dz3_after_mixed_64.json"
+ }
+]
