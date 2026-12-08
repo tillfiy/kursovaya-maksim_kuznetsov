@@ -26,14 +26,50 @@ services:
       SECRET_KEY: changeme
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
       DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-5}
+      AMQP_URL: amqp://maksim_kuznetsov:changeme@broker/
     ports:
       - "8080:8080"
     # право подключаться к процессу нужно py-spy (как в стенде лабораторной работы 4)
     cap_add:
       - SYS_PTRACE
     depends_on:
-      - db
+      db:
+        condition: service_started
+      broker:
+        condition: service_healthy
+    profiles: ["api"]
+
+  broker:
+    image: rabbitmq:3.13-management-alpine
+    hostname: broker
+    environment:
+      RABBITMQ_DEFAULT_USER: maksim_kuznetsov
+      RABBITMQ_DEFAULT_PASS: changeme
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    profiles: ["api"]
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql://maksim_kuznetsov:changeme@db:5432/maksim_kuznetsov
+      DB_SCHEMA: maksim_kuznetsov
+      AMQP_URL: amqp://maksim_kuznetsov:changeme@broker/
+    depends_on:
+      db:
+        condition: service_started
+      broker:
+        condition: service_healthy
     profiles: ["api"]
 
 volumes:
   pgdata:
+  rabbitdata:

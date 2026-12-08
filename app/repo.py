@@ -72,10 +72,18 @@ def first_staff_reply(conn, ticket_id):
     ).fetchone()["first_reply_at"]
 
 
-def count_comments(conn, ticket_id):
-    return conn.execute(
-        "SELECT count(*) AS n FROM comments WHERE ticket_id = %s", (ticket_id,)
-    ).fetchone()["n"]
+def comment_stats(conn, ticket_ids):
+    rows = conn.execute(
+        """
+        SELECT cm.ticket_id, count(*) AS comments_count,
+               min(cm.created_at) FILTER (WHERE u.role = 'staff') AS first_reply_at
+        FROM comments cm JOIN users u ON u.id = cm.author_id
+        WHERE cm.ticket_id = ANY(%s)
+        GROUP BY cm.ticket_id
+        """,
+        (ticket_ids,),
+    ).fetchall()
+    return {row["ticket_id"]: (row["first_reply_at"], row["comments_count"]) for row in rows}
 
 
 def list_comments(conn, ticket_id):

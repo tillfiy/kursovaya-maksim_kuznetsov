@@ -4,13 +4,15 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
+from uuid import UUID, uuid4
 
+from anyio import from_thread
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, Field
 
-from app import auth, config, db, repo, rules
+from app import auth, config, db, repo, rules, summary
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -144,6 +146,10 @@ class StatusIn(BaseModel):
     status: Literal["new", "in_progress", "closed"]
 
 
+class SummaryUpdateIn(BaseModel):
+    update_id: UUID
+
+
 def ticket_out(ticket: dict, first_reply_at, moment: datetime) -> dict:
     return {
         "id": ticket["id"],
@@ -214,11 +220,13 @@ def list_tickets(
     author_id = user["id"] if user["role"] == "client" else None
     total = repo.count_tickets(conn, author_id, status, category_id, q)
     rows = repo.list_tickets(conn, size, (page - 1) * size, author_id, status, category_id, q)
+    stats = repo.comment_stats(conn, [row["id"] for row in rows])
     moment = now()
     items = []
     for row in rows:
-        item = ticket_out(row, repo.first_staff_reply(conn, row["id"]), moment)
-        item["comments_count"] = repo.count_comments(conn, row["id"])
+        first_reply_at, comments_count = stats.get(row["id"], (None, 0))
+        item = ticket_out(row, first_reply_at, moment)
+        item["comments_count"] = comments_count
         items.append(item)
     return {"items": items, "total": total, "page": page, "size": size}
 
@@ -275,15 +283,52 @@ def change_status(ticket_id: int, data: StatusIn,
 # ---------- сводка ----------
 
 @app.get("/api/summary")
-def summary(user=Depends(auth.current_user), conn=Depends(db.get_conn)):
-    categories = repo.list_categories(conn)
-    tickets = repo.all_tickets_for_summary(conn)
-    first_replies = {}
-    for reply in repo.all_staff_replies(conn):
-        known = first_replies.get(reply["ticket_id"])
-        if known is None or reply["created_at"] < known:
-            first_replies[reply["ticket_id"]] = reply["created_at"]
-    return rules.summarize(categories, tickets, first_replies, now())
+def get_summary(user=Depends(auth.current_user), conn=Depends(db.get_conn)):
+    return summary.calculate(conn, now())
+
+
+@app.post("/api/tickets/{ticket_id}/summary-update", status_code=201)
+def update_summary(ticket_id: int, response: Response, data: SummaryUpdateIn | None = None,
+                   user=Depends(auth.current_user), conn=Depends(db.get_conn)):
+    if user["role"] != "staff":
+        raise HTTPException(status_code=403, detail="Сводку пересчитывает только сотрудник")
+    load_ticket_for(conn, ticket_id, user)
+    update_id = data.update_id if data else uuid4()
+    update = summary.create_update(conn, update_id, ticket_id)
+    if update is None:
+        update = summary.find_update(conn, ticket_id, update_id)
+        if update is None:
+            raise HTTPException(status_code=409, detail="Номер пересчёта уже занят")
+    if update["finished_at"] is not None:
+        return update
+
+    if not config.AMQP_URL:
+        update, _ = summary.finish_update(conn, update_id)
+        conn.commit()
+        return update
+
+    from aio_pika.exceptions import AMQPError
+
+    from app import summary_queue
+
+    conn.commit()
+    try:
+        from_thread.run(summary_queue.publish, update_id)
+    except (AMQPError, OSError, TimeoutError) as error:
+        raise HTTPException(status_code=503, detail="Очередь недоступна. Повторите пересчёт") from error
+    response.status_code = 202
+    return update
+
+
+@app.get("/api/tickets/{ticket_id}/summary-update/{update_id}")
+def get_summary_update(ticket_id: int, update_id: UUID,
+                       user=Depends(auth.current_user), conn=Depends(db.get_conn)):
+    if user["role"] != "staff":
+        raise HTTPException(status_code=403, detail="Пересчёт доступен только сотруднику")
+    result = summary.find_update(conn, ticket_id, update_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Пересчёт не найден")
+    return result
 
 
 # ---------- клиентская часть ----------

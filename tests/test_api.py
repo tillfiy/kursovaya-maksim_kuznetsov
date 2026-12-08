@@ -98,6 +98,23 @@ def test_summary_has_totals_by_category(staff):
     assert body["totals"]["open"] == sum(c["open"] for c in body["categories"])
 
 
+def test_summary_update_is_saved_for_the_ticket(staff):
+    path = "/api/tickets/147/summary-update"
+    response = staff.post(path)
+    assert response.status_code == 201
+    update = response.json()
+    assert update["ticket_id"] == 147
+    assert update["finished_at"] is not None
+    assert update["result"]["totals"] == staff.get("/api/summary").json()["totals"]
+    assert staff.get(f"{path}/{update['id']}").json() == update
+    assert staff.post(path, json={"update_id": update["id"]}).json() == update
+    assert staff.get(f"/api/tickets/148/summary-update/{update['id']}").status_code == 404
+
+
+def test_customer_cannot_request_summary_update(customer):
+    assert customer.post("/api/tickets/147/summary-update").status_code == 403
+
+
 def test_ticket_card_reaction_matches_first_staff_comment(staff):
     body = staff.get("/api/tickets/147").json()
     staff_comments = [c["created_at"] for c in body["comments"] if c["author_role"] == "staff"]

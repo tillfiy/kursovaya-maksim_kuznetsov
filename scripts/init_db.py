@@ -18,6 +18,7 @@ def apply_schema(schema: str):
     with psycopg.connect(config.DATABASE_URL, autocommit=True) as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
         conn.execute(sql)
+        conn.execute(SCHEMA_SQL.with_name("summary_updates.sql").read_text(encoding="utf-8"))
 
 
 def main():

@@ -1,5 +1,4 @@
 -- Схема сервиса заявок. Имя схемы подставляется скриптом scripts/init_db.py.
--- По условиям ДЗ 1 индексов сверх первичных ключей нет.
 
 DROP SCHEMA IF EXISTS {schema} CASCADE;
 CREATE SCHEMA {schema};
@@ -37,3 +36,5 @@ CREATE TABLE comments (
     body       text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX comments_ticket_id_idx ON comments (ticket_id);

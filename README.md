@@ -56,6 +56,24 @@
 
 Описание API в формате OpenAPI: http://localhost:8080/docs
 
+## Пересчёт сводки через RabbitMQ (ДЗ 3)
+
+Для базы, созданной в ДЗ 2, добавьте индекс и таблицу пересчётов. Новая база получает их при `python -m scripts.init_db`.
+
+    docker compose exec db psql -U maksim_kuznetsov -c "CREATE INDEX IF NOT EXISTS comments_ticket_id_idx ON maksim_kuznetsov.comments (ticket_id)"
+    docker compose exec -T db psql -U maksim_kuznetsov < db/summary_updates.sql
+    docker compose up -d --build api worker
+
+В карточке заявки сотрудник может нажать «Пересчитать сводку». Сервис возвращает номер пересчёта,
+а обработчик сохраняет результат в PostgreSQL. Карточка показывает время ответа и время появления
+результата. Панель RabbitMQ открывается по адресу http://localhost:15672, очередь `maksim_kuznetsov.summary`,
+учётная запись `maksim_kuznetsov` / `changeme`.
+
+Для проверки очереди остановите обработчик командой `docker compose stop worker`, запросите пересчёт,
+затем запустите обработчик командой `docker compose start worker`. Для повтора опубликуйте в ту же очередь
+сообщение `{"update_id":"<номер пересчёта>"}`. В `docker compose logs worker` появится запись о пропуске повтора.
+Без `AMQP_URL` тот же пересчёт выполняется до HTTP-ответа.
+
 ## Тесты
 
     python -m pytest
@@ -135,6 +153,8 @@
 | POST /api/tickets/{id}/comments | body                                                                      | 201 комментарий; первый ответ сотрудника переводит новую заявку в работу                | 401, 403, 404, 409, 422 |
 | PATCH /api/tickets/{id}/status  | status: in_progress / closed (только вперёд)                              | 200 заявка с новым статусом; только сотрудник                                           | 401, 403, 404, 409, 422 |
 | GET /api/summary                | —                                                                         | 200 {"categories": [{"name", "norm_minutes", "total", "open", "open_violated", "violated_share"}], "totals"} | 401 |
+| POST /api/tickets/{id}/summary-update | необязательный `update_id` UUID для повтора запроса | 202 принято в очередь, 201 результат готов | 401, 403, 404, 409, 422, 503 |
+| GET /api/tickets/{id}/summary-update/{update_id} | — | 200 состояние пересчёта с результатом после завершения | 401, 403, 404, 422 |
 
 Поля заявки: `id, title, status, created_at, closed_at, category {id, name}, author {id, full_name},
 first_reply_at, reaction_minutes, norm_minutes, norm_violated`. Срок реакции — минуты от создания до

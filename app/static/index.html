@@ -147,6 +147,7 @@ async function viewTicket(id) {
     </table>
     <p>${esc(t.body)}</p>
     ${me.role === "staff" && next.length ? `<p>Перевести в: ${next.map(s => `<button data-s="${s}">${STATUS[s]}</button>`).join(" ")}</p>` : ""}
+    ${me.role === "staff" ? `<p><button id="update-summary">Пересчитать сводку</button></p><p id="summary-result" aria-live="polite"></p>` : ""}
     <h3>Переписка (${t.comments.length})</h3>
     ${t.comments.map(c => `<div class="comment ${c.author_role}"><b>${esc(c.author_name)}</b>
        <span class="muted">${c.author_role === "staff" ? "сотрудник" : "клиент"}, ${dt(c.created_at)}</span><br>${esc(c.body)}</div>`).join("") || "<p class='muted'>Комментариев нет</p>"}
@@ -155,6 +156,36 @@ async function viewTicket(id) {
   document.querySelectorAll("button[data-s]").forEach(b => b.onclick = async () => {
     await api("PATCH", `/api/tickets/${id}/status`, { status: b.dataset.s }); viewTicket(id);
   });
+  const updateButton = document.getElementById("update-summary");
+  let updateId;
+  if (updateButton) updateButton.onclick = async () => {
+    const output = document.getElementById("summary-result");
+    const path = `/api/tickets/${id}/summary-update`;
+    output.textContent = "Сводка пересчитывается…";
+    updateButton.disabled = true;
+    const started = performance.now();
+    try {
+      updateId ??= crypto.randomUUID();
+      let update = await api("POST", path, { update_id: updateId });
+      const replyTime = (performance.now() - started).toFixed(1);
+      output.textContent = `Пересчёт ${update.id} принят. Ответ: ${replyTime} мс.`;
+      while (!update.finished_at && output.isConnected) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        update = await api("GET", `${path}/${update.id}`);
+      }
+      if (!output.isConnected) return;
+      const readyTime = (performance.now() - started).toFixed(1);
+      const totals = update.result.totals;
+      output.textContent = `Пересчёт ${update.id} готов. Ответ: ${replyTime} мс. `
+        + `Сводка готова через ${readyTime} мс. Всего заявок: ${totals.total}, открытых: ${totals.open}. `
+        + `Готово: ${dt(update.finished_at)}.`;
+      updateId = undefined;
+    } catch (error) {
+      output.textContent = error.message;
+    } finally {
+      updateButton.disabled = false;
+    }
+  };
   const cf = document.getElementById("cf");
   if (cf) cf.onsubmit = async e => {
     e.preventDefault();
